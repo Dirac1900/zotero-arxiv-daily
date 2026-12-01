@@ -5,6 +5,8 @@ from .utils import glob_match
 from .retriever import get_retriever_cls
 from .protocol import CorpusPaper
 import random
+import os
+from pathlib import Path
 from datetime import datetime
 from .reranker import get_reranker_cls
 from .construct_email import render_email
