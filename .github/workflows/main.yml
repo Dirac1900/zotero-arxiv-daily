@@ -8,26 +8,56 @@ on:
 
 concurrency:
   group: zotero-arxiv-daily
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   calculate-and-send:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 330
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        
+      - name: Get Beijing date
+        id: date
+        shell: bash
+        run: |
+          echo "day=$(TZ=Asia/Shanghai date +%F)" >> "$GITHUB_OUTPUT"
 
+      - name: Check whether today's email was already sent
+        id: sent-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .daily-sent
+          key: daily-sent-${{ steps.date.outputs.day }}
+
+      - name: Decide whether to run
+        id: gate
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Manual run: force execution."
+          elif [ "${{ steps.sent-cache.outputs.cache-hit }}" = "true" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Today's email has already been sent. Skip this run."
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "No successful email today. Continue."
+          fi
       - name: Setup uv
+        if: steps.gate.outputs.run == 'true'
         uses: astral-sh/setup-uv@v7
 
       - name: Cache HuggingFace models
+        if: steps.gate.outputs.run == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
           key: hf-cache-all-MiniLM-L6-v2
 
       - name: Run script
+        if: steps.gate.outputs.run == 'true'
         env:
           ZOTERO_ID: ${{ secrets.ZOTERO_ID }}
           ZOTERO_KEY: ${{ secrets.ZOTERO_KEY }}
@@ -41,3 +71,25 @@ jobs:
           echo "Use custom config: "
           cat config/custom.yaml
           uv run src/zotero_arxiv_daily/main.py
+
+      - name: Check whether email was sent
+        id: sent-result
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        run: |
+          if [ -f ".daily-sent/sent" ]; then
+            echo "sent=true" >> "$GITHUB_OUTPUT"
+            echo "Email was successfully sent."
+          else
+            echo "sent=false" >> "$GITHUB_OUTPUT"
+            echo "No email was sent. A later scheduled run may try again."
+          fi
+
+      - name: Remember successful email for today
+        if: >
+          steps.sent-result.outputs.sent == 'true' &&
+          steps.sent-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .daily-sent
+          key: daily-sent-${{ steps.date.outputs.day }}
