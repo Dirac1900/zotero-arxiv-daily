@@ -120,7 +120,15 @@ class Executor:
         elif not self.config.executor.send_empty:
             logger.info("No new papers found. No email will be sent.")
             return
-        logger.info("Sending email...")
-        email_content = render_email(reranked_papers)
-        send_email(self.config, email_content)
-        logger.info("Email sent successfully")
+                logger.info("Sending email...")
+                email_content = render_email(reranked_papers)
+                send_email(self.config, email_content)
+
+                marker_dir = Path(os.environ.get("GITHUB_WORKSPACE", ".")) / ".daily-sent"
+                marker_dir.mkdir(parents=True, exist_ok=True)
+                (marker_dir / "sent").write_text(
+                    datetime.now().isoformat(),
+                    encoding="utf-8",
+                )
+        
+                logger.info("Email sent successfully")
