@@ -2,7 +2,9 @@ name: Send emails daily
 on:
   workflow_dispatch:
   schedule:
-    - cron: '17 22 * * *'
+    - cron: '17 6 * * *'
+    - cron: '17 10 * * *'
+    - cron: '17 14 * * *'
 
 concurrency:
   group: zotero-arxiv-daily
