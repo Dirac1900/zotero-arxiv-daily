@@ -63,6 +63,7 @@ class Paper:
     tldr: Optional[str] = None
     affiliations: Optional[list[str]] = None
     score: Optional[float] = None
+    selection_reason: str | None = None
     full_text_loader: Callable[[], str | None] | None = field(default=None, repr=False, compare=False)
 
     def _generate_tldr_with_llm(self, openai_client: OpenAI | PaperLLM, llm_params: dict) -> str:

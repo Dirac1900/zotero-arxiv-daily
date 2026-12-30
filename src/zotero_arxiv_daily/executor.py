@@ -5,6 +5,7 @@ from .utils import glob_match
 from .retriever import get_retriever_cls
 from .protocol import CorpusPaper
 from .llm import PaperLLM
+from .selection import select_papers
 import random
 import os
 from pathlib import Path
@@ -143,8 +144,9 @@ class Executor:
         reranked_papers = []
         if len(all_papers) > 0:
             logger.info("Ranking candidates by abstract similarity to the Zotero library...")
-            reranked_papers = self.reranker.rerank(all_papers, corpus)
-            reranked_papers = reranked_papers[:self.config.executor.max_paper_num]
+            ranked = self.reranker.rerank(all_papers, corpus)
+            shortlist = ranked[:self.config.executor.shortlist_size]
+            reranked_papers = select_papers(shortlist, self.llm, self.config.executor.max_paper_num)
             logger.info("Selected {} papers for full-text review", len(reranked_papers))
             for p in tqdm(reranked_papers):
                 self.retrievers[p.source].load_full_text(p)

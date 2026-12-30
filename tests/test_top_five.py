@@ -1,4 +1,6 @@
 """Check download order without using arXiv, model APIs, or SMTP."""
+import json
+
 import numpy as np
 import pytest
 
@@ -8,8 +10,12 @@ from zotero_arxiv_daily.llm import PaperLLM
 from zotero_arxiv_daily.retriever import arxiv_retriever as arxiv
 
 
-@pytest.mark.parametrize("count", [152, 3])
-def test_only_ranked_winners_reach_download_and_review(config, monkeypatch, tmp_path, count):
+@pytest.mark.parametrize("count, picks", [
+    (152, [30, 4, 27, 9, 2]),
+    (12, [6, 1, 5, 10, 12]),
+    (3, [2, 3, 1]),
+])
+def test_only_ranked_winners_reach_download_and_review(config, monkeypatch, tmp_path, count, picks):
     monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
     monkeypatch.setattr("zotero_arxiv_daily.retriever.base.sleep", lambda _: None)
     config.executor.reranker = "local"
@@ -17,7 +23,7 @@ def test_only_ranked_winners_reach_download_and_review(config, monkeypatch, tmp_
         arxiv.ArxivFeedResult(f"title {i}", [], f"abstract {i}", f"pdf/{i}", f"abs/{i}", str(i))
         for i in range(count)
     ]
-    downloads, calls, emails = [], [], []
+    downloads, calls, emails, batches = [], [], [], []
     corpus = make_sample_corpus(1)
 
     def similarity(abstracts, library):
@@ -31,6 +37,13 @@ def test_only_ranked_winners_reach_download_and_review(config, monkeypatch, tmp_
         return "body " * 6000 + f"END {item.paper_id}"
 
     def complete(messages):
+        if not batches:
+            assert not downloads
+            candidates = json.loads(messages[1]["content"])
+            batches.append(candidates)
+            return json.dumps({"picks": [
+                {"id": i, "reason": f"理由 <{i}>"} for i in picks
+            ]})
         calls.append(messages[1]["content"])
         return '["MIT"]' if "extracts affiliations" in messages[0]["content"] else "review"
 
@@ -44,11 +57,19 @@ def test_only_ranked_winners_reach_download_and_review(config, monkeypatch, tmp_
     monkeypatch.setattr(executor.reranker, "get_similarity_score", similarity)
     executor.run()
 
-    winners = list(reversed(inputs))[:5]
+    shortlist = list(reversed(inputs))[:30]
+    assert len(batches) == 1
+    assert [c["abstract"] for c in batches[0]] == [p.summary for p in shortlist]
+    assert [c["id"] for c in batches[0]] == list(range(1, len(shortlist) + 1))
+    assert all(set(c) == {"id", "title", "abstract", "zotero_similarity"} for c in batches[0])
+    winners = [shortlist[i - 1] for i in picks]
     assert downloads == [p.paper_id for p in winners]
     assert len(calls) == 2 * len(winners)
     assert [prompt.split("END ")[-1] for prompt in calls[::2]] == downloads
     assert len(emails) == 1 and emails[0].count("title ") == len(winners)
+    assert emails[0].count("入选理由") == len(winners)
+    positions = [emails[0].index(f"理由 &lt;{i}&gt;") for i in picks]
+    assert positions == sorted(positions)
 
 
 @pytest.mark.parametrize("tex", ["source text", None])

@@ -57,8 +57,13 @@ to `deepseek-flash`. On HTTP 401, 402 or 403 from DeepSeek, the same request and
 the rest of that run use SiliconFlow. The next run tries DeepSeek again.
 The SiliconFlow model comes from `CUSTOM_CONFIG` (default `deepseek-ai/DeepSeek-V4-Flash`).
 
-First, rank all candidate abstracts against the Zotero library. Only the top
-five papers (or all papers if fewer are available) proceed to full-text
+First, rank abstracts locally against the Zotero library. The model compares
+the top 30 titles and abstracts with their local similarity scores. Zotero
+records stay local. The model selects five papers for relevance, originality,
+theoretical value and evidence, and explains each choice in Chinese. When
+fewer papers are available, the selection uses the available candidates.
+If the API fails or the model returns invalid IDs twice, the local ranking
+determines the final five. Only the selected papers proceed to full-text
 retrieval and review. For arXiv, try HTML, then PDF, then TeX source.
 If a paper exceeds the model context, read it in sections and combine the notes.
 If full text is unavailable, review the abstract and keep the paper in the digest.
@@ -169,7 +174,8 @@ reranker:
 executor:
   debug: false # Whether to use debug mode. Example: true
   send_empty: false # Whether to send an empty email even if no new papers today. Example: true
-  max_paper_num: 5 # Number of top-ranked papers to retrieve in full and review.
+  shortlist_size: 30 # Locally ranked abstracts to compare with the model.
+  max_paper_num: 5 # Number of selected papers to retrieve in full and review.
   source: ??? # The sources of papers to retrieve. Example: ['arxiv','biorxiv','medrxiv']
   reranker: local # The reranker to use. Example: 'local' or 'api'
 ```

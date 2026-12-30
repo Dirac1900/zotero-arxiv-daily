@@ -1,4 +1,4 @@
-"""One active provider per digest, shared by paper reviews and affiliations."""
+"""One active provider per digest, shared by selection, reviews and affiliations."""
 from dataclasses import dataclass
 
 from loguru import logger
@@ -24,6 +24,8 @@ class PaperLLM:
             self.client, self.kwargs = self.fallback.client, self.fallback.kwargs
             self.fallback = None
             response = self.client.chat.completions.create(messages=messages, **self.kwargs)
+        if not response.choices or response.choices[0].message is None:
+            raise ValueError("Missing completion in model response")
         answer = response.choices[0].message.content
         if not answer or not answer.strip():
             raise ValueError("No text in model response")

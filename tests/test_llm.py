@@ -8,6 +8,7 @@ from openai import OpenAI
 from tests.canned_responses import make_sample_paper
 from zotero_arxiv_daily.construct_email import render_email
 from zotero_arxiv_daily.executor import build_paper_llm
+from zotero_arxiv_daily.selection import select_papers
 
 
 @pytest.fixture
@@ -26,6 +27,8 @@ def providers(config, monkeypatch):
         if errors:
             return httpx.Response(errors.pop(0), json={"error": {"message": "context length"}})
         content = "结果\n\np < 0.01"
+        if "picks" in body["messages"][0]["content"]:
+            content = '{"picks":[{"id":2,"reason":"有相关理论结果"}]}'
         if "extracts affiliations" in body["messages"][0]["content"]:
             content = '["MIT"]'
         return httpx.Response(200, json={
@@ -92,3 +95,17 @@ def test_both_providers_reject_key(providers):
     paper = make_sample_paper()
     assert paper.generate_tldr(build_paper_llm(config), config) == paper.abstract
     assert len(requests) == 2
+
+
+def test_selection_and_review_share_provider_after_auth_failure(providers):
+    config, requests, errors = providers
+    errors.append(401)
+    llm = build_paper_llm(config)
+    papers = [make_sample_paper(title="first"), make_sample_paper(title="second")]
+    selected = select_papers(papers, llm, 1)
+    assert selected == [papers[1]]
+    assert selected[0].selection_reason == "有相关理论结果"
+    selected[0].generate_tldr(llm, config)
+    assert [host for host, _, _ in requests] == ["api.deepseek.com"] + ["api.siliconflow.cn"] * 2
+    assert all("max_tokens" not in body for _, _, body in requests)
+    assert requests[0][2]["messages"] == requests[1][2]["messages"]
