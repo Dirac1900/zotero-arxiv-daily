@@ -4,6 +4,7 @@ from omegaconf import DictConfig, ListConfig
 from .utils import glob_match
 from .retriever import get_retriever_cls
 from .protocol import CorpusPaper
+from .llm import PaperLLM
 import random
 import os
 from pathlib import Path
@@ -31,6 +32,36 @@ def normalize_path_patterns(patterns: list[str] | ListConfig | None, config_key:
     return list(patterns)
 
 
+def build_paper_llm(config: DictConfig) -> PaperLLM:
+    deepseek_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+    silicon_key = os.getenv("SILICONFLOW_API_KEY", "").strip()
+    silicon_url = "https://api.siliconflow.cn/v1"
+    silicon = None
+    if silicon_key and (deepseek_key or config.api.base_url.rstrip("/") == silicon_url):
+        silicon_model = config.generation_kwargs.model
+        if deepseek_key and not silicon_model.startswith("deepseek-ai/"):
+            silicon_model = "deepseek-ai/DeepSeek-V4-Flash"
+        silicon = PaperLLM(
+            OpenAI(api_key=silicon_key, base_url=silicon_url),
+            {"model": silicon_model},
+        )
+    if deepseek_key:
+        model = os.getenv("DEEPSEEK_MODEL", "").strip() or "deepseek-flash"
+        logger.info("Using DeepSeek API (api.deepseek.com), model={}", model)
+        return PaperLLM(
+            OpenAI(api_key=deepseek_key, base_url="https://api.deepseek.com"),
+            {"model": model, "extra_body": {"thinking": {"type": "disabled"}}},
+            fallback=silicon,
+        )
+    if silicon is not None:
+        logger.info("Using SiliconFlow, model={}", silicon.kwargs["model"])
+        return silicon
+    return PaperLLM(
+        OpenAI(api_key=config.api.key, base_url=config.api.base_url),
+        dict(config.generation_kwargs),
+    )
+
+
 class Executor:
     def __init__(self, config:DictConfig):
         self.config = config
@@ -40,24 +71,7 @@ class Executor:
             source: get_retriever_cls(source)(config) for source in config.executor.source
         }
         self.reranker = get_reranker_cls(config.executor.reranker)(config)
-        deepseek_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
-        if deepseek_key:
-            # Always pair the official key with the official endpoint, even when
-            # CUSTOM_CONFIG still points to SiliconFlow.
-            model = os.getenv("DEEPSEEK_MODEL", "").strip() or "deepseek-flash"
-            self.openai_client = OpenAI(api_key=deepseek_key, base_url="https://api.deepseek.com")
-            self.llm = {
-                "language": config.llm.language,
-                "generation_kwargs": {
-                    "model": model,
-                    "max_tokens": config.llm.generation_kwargs.max_tokens,
-                    "extra_body": {"thinking": {"type": "disabled"}},
-                },
-            }
-            logger.info("Using DeepSeek API (api.deepseek.com), model={}", model)
-        else:
-            self.openai_client = OpenAI(api_key=config.llm.api.key, base_url=config.llm.api.base_url)
-            self.llm = config.llm
+        self.llm = build_paper_llm(config.llm)
 
     def fetch_zotero_corpus(self) -> list[CorpusPaper]:
         logger.info("Fetching zotero corpus")
@@ -131,10 +145,10 @@ class Executor:
             logger.info("Reranking papers...")
             reranked_papers = self.reranker.rerank(all_papers, corpus)
             reranked_papers = reranked_papers[:self.config.executor.max_paper_num]
-            logger.info("Generating TLDR and affiliations...")
+            logger.info("Generating paper reviews and affiliations...")
             for p in tqdm(reranked_papers):
-                p.generate_tldr(self.openai_client, self.llm)
-                p.generate_affiliations(self.openai_client, self.llm)
+                p.generate_tldr(self.llm, self.config.llm)
+                p.generate_affiliations(self.llm, self.config.llm)
         elif not self.config.executor.send_empty:
             logger.info("No new papers found. No email will be sent.")
             return

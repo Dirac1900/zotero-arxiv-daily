@@ -15,8 +15,7 @@ llm:
     key: ${oc.env:SILICONFLOW_API_KEY}
     base_url: "https://api.siliconflow.cn/v1"
   generation_kwargs:
-    model: "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B"
-    max_tokens: 512
+    model: "deepseek-ai/DeepSeek-V4-Flash"
   language: Chinese
 
 reranker:
