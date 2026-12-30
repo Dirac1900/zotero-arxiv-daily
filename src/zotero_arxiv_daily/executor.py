@@ -142,11 +142,12 @@ class Executor:
         logger.info(f"Total {len(all_papers)} papers retrieved from all sources")
         reranked_papers = []
         if len(all_papers) > 0:
-            logger.info("Reranking papers...")
+            logger.info("Ranking candidates by abstract similarity to the Zotero library...")
             reranked_papers = self.reranker.rerank(all_papers, corpus)
             reranked_papers = reranked_papers[:self.config.executor.max_paper_num]
-            logger.info("Generating paper reviews and affiliations...")
+            logger.info("Selected {} papers for full-text review", len(reranked_papers))
             for p in tqdm(reranked_papers):
+                self.retrievers[p.source].load_full_text(p)
                 p.generate_tldr(self.llm, self.config.llm)
                 p.generate_affiliations(self.llm, self.config.llm)
         elif not self.config.executor.send_empty:

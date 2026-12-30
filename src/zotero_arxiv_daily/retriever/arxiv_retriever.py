@@ -1,5 +1,6 @@
 from .base import BaseRetriever, register_retriever
 from dataclasses import dataclass
+from functools import partial
 import arxiv
 from arxiv import Result as ArxivResult
 from ..protocol import Paper
@@ -135,7 +136,7 @@ def _extract_text_from_html_worker(html_url: str) -> str | None:
     downloaded = trafilatura.fetch_url(html_url)
     if downloaded is None:
         raise ValueError(f"Failed to download HTML from {html_url}")
-    text = trafilatura.extract(downloaded, include_comments=False, include_tables=False)
+    text = trafilatura.extract(downloaded, include_comments=False, include_tables=True)
     if not text:
         raise ValueError(f"No text extracted from {html_url}")
     return text
@@ -184,11 +185,6 @@ class ArxivRetriever(BaseRetriever):
         authors = [a.name for a in raw_paper.authors]
         abstract = raw_paper.summary
         pdf_url = raw_paper.pdf_url
-        full_text = extract_text_from_html(raw_paper)
-        if full_text is None:
-            full_text = extract_text_from_pdf(raw_paper)
-        if full_text is None:
-            full_text = extract_text_from_tar(raw_paper)
         return Paper(
             source=self.name,
             title=title,
@@ -196,8 +192,20 @@ class ArxivRetriever(BaseRetriever):
             abstract=abstract,
             url=raw_paper.entry_id,
             pdf_url=pdf_url,
-            full_text=full_text,
+            full_text_loader=partial(extract_full_text, raw_paper),
         )
+
+
+def extract_full_text(paper: ArxivPaperResult) -> str | None:
+    for extract in (extract_text_from_html, extract_text_from_pdf, extract_text_from_tar):
+        try:
+            text = extract(paper)
+        except Exception as exc:
+            logger.warning("{} failed for {}: {}", extract.__name__, paper.title, exc)
+            continue
+        if text and text.strip():
+            return text
+    return None
 
 
 def extract_text_from_html(paper: ArxivPaperResult) -> str | None:

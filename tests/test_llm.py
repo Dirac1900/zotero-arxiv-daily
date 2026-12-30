@@ -74,13 +74,16 @@ def test_missing_official_key(providers, monkeypatch):
     assert "max_tokens" not in requests[0][2]
 
 
-def test_overlong_paper_retries_abstract_on_same_provider(providers):
+def test_overlong_paper_reads_all_sections_on_same_provider(providers):
     config, requests, errors = providers
     errors.append(400)
-    paper = make_sample_paper()
+    paper = make_sample_paper(full_text="INTRO" + " text" * 10000 + "CONCLUSION")
     paper.generate_tldr(build_paper_llm(config), config)
-    assert [r[0] for r in requests] == ["api.deepseek.com"] * 2
-    assert "Only the abstract" in requests[1][2]["messages"][1]["content"]
+    assert [r[0] for r in requests] == ["api.deepseek.com"] * 4
+    prompts = [r[2]["messages"][1]["content"] for r in requests]
+    assert prompts[1] + prompts[2] == paper.full_text
+    assert "Evidence notes from all sections" in prompts[3]
+    assert all("max_tokens" not in r[2] for r in requests)
 
 
 def test_both_providers_reject_key(providers):

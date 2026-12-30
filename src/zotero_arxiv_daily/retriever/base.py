@@ -33,8 +33,21 @@ class BaseRetriever(ABC):
                 continue
             if paper is not None:
                 papers.append(paper)
-            sleep(1)
         return papers
+
+    @staticmethod
+    def load_full_text(paper: Paper) -> None:
+        """Run a deferred download only after the paper has been selected."""
+        if paper.full_text or paper.full_text_loader is None:
+            return
+        sleep(1)  # Pace actual downloads, not local RSS conversions.
+        try:
+            paper.full_text = paper.full_text_loader()
+        except Exception as exc:
+            logger.warning("Full text unavailable for {}: {}", paper.url, exc)
+        if not paper.full_text:
+            logger.warning("Reviewing only the abstract for {}", paper.url)
+
 
 registered_retrievers = {}
 
